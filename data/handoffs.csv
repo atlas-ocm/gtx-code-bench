@@ -1,0 +1,6 @@
+run,phase,prior,tokens,oldslots,returned,slots,setup_ms,gap_s,stage2_decode,stage2_peak,pid_stable,verified,absent,original
+A01,sm122,123132,5933,2700,0,2700,33.0,2.712,91.72,41993,True,True,True,True
+B02,sm122,123399,5933,1795,759,2554,313.2,2.689,78.19,24440,True,True,True,True
+B02,sm188,187609,5934,1335,1219,2554,334.0,2.906,85.91,26905,True,True,True,True
+C01,sm122,123546,5934,2604,759,3363,292.3,2.792,94.77,44037,True,True,True,True
+C02,sm188,188429,5934,2138,1220,3358,440.2,2.741,98.23,27298,True,True,True,True
