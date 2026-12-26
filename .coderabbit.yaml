@@ -1,0 +1,6 @@
+inheritance: true
+reviews:
+  profile: assertive
+  review_details: true
+  path_filters:
+    - "**/*.csv"
