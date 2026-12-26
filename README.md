@@ -1,5 +1,7 @@
 # 104.98 tokens/s on a GTX 1080 Ti — Qwen4 35B A3B with up to 259,632 input tokens
 
+**New experiment** · [V4.28 GOLDEN vs Hybrid](data/v4.28/README.md) compares warmed requests and a 122-request replay. Run the [offline checks](tests/test_v428.py) with `python -m unittest discover -s tests -v`. The measurements below cover V4.20.
+
 **Two separate measurements.** After a long coding session, the model decoded 1,336 tokens in 12.726 seconds across two code responses with 3,473 input tokens each. That gives **104.98 tokens/s** excluding prefill. In a separate long-context test, it correctly returned a tool result at **259,632 input tokens**. That final reply was only 11 tokens, too short to estimate sustained decode speed.
 
 ![Code throughput and context capacity measured separately, with GPU expert slots over the growing conversation](charts/results.png)
