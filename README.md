@@ -1,44 +1,83 @@
-# 104.98 tokens/s on a GTX 1080 Ti — Qwen4 35B A3B with up to 259,632 input tokens
+# GTX Code V4.28 · Qwen4 35B A3B on a GTX 1080 Ti
 
-**Two separate measurements.** After a long coding session, the model decoded 1,336 tokens in 12.726 seconds across two code responses with 3,473 input tokens each. That gives **104.98 tokens/s** excluding prefill. In a separate long-context test, it correctly returned a tool result at **259,632 input tokens**. That final reply was only 11 tokens, too short to estimate sustained decode speed.
+**Can a 2017 GPU with 11 GB of VRAM still handle local coding work?** We tested a Windows build of Strata on a single GTX 1080 Ti with 40 GB of system RAM. Our experimental fork, **FuckWell Turbo V3**, finished a 122-request coding replay in **669.77 seconds**, compared with **680.22 seconds** for our preserved Pascal baseline. Both passed 103 of 122 functional checks.
 
-![Code throughput and context capacity measured separately, with GPU expert slots over the growing conversation](charts/results.png)
+The largest numbers came from **three different tests**.
 
-## What changed on an 11 GB card?
+| Measurement | Hybrid result | What we measured |
+|---|---:|---|
+| Short P3 benchmark | **149.32 tokens/s** | Best client-reported decode on a warm 7,094-token prompt, 256 tokens generated |
+| Code editing | **174.46 tokens/s** | Engine decode for renaming a method and updating its callers, 358 tokens generated |
+| Long context | **259,632 input tokens** | Correct tool result after reading the entire input, 11 tokens generated |
 
-On native Windows, one GTX 1080 Ti (Pascal SM61) shared the workload with 40 GB of DDR4-2400 system RAM. A full 16.25 GiB copy of the mixture-of-experts weights lived in pinned host RAM. The GPU cached a subset. The entire model did not fit in VRAM.
+The median P3 result was **137.89 tokens/s** across ten warm runs, compared with **137.49** for the baseline. The difference was smaller than the variation between processes. We kept the baseline for daily use.
 
-Strata's Elastic KV lets the attention cache take physical pages from GPU expert storage as the conversation grows. Starting at 16,384 KV cells left 3,363 GPU expert slots available in run C01. At the longest input, 1,710 remained. A new 8,947-token request returned **all 1,653 slots** before prefill, without a model reload.
+## Who built what
 
-A second test used an actual coding workflow. After a checked milestone, StateMachine opened a new OpenCode session and passed a compact record of the work. The engine saw **188,429 → 5,934 input tokens** and returned **1,220 slots**. Request setup took **440.2 ms**, including other preparation. The gap between HTTP calls was 2.74 seconds. The new session recovered a randomly generated value from the old session through Direct History and passed an independent artifact check.
+| Layer | Authors and contributions |
+|---|---|
+| Inference engine | [Niko1221 and the Strata contributors](https://github.com/Niko1221/Strata) developed Strata, including Elastic KV and the underlying inference and speculative decoding machinery. |
+| Pascal support | [7mz4-dev and contributors](https://github.com/7mz4-dev/sm_61-Strata-Special-Kernels/tree/ad1472d12a87b801c54521438c7820f8cf9ba1cc) brought Strata to Pascal SM61. [Myrinia’s Turbo contribution](https://github.com/7mz4-dev/sm_61-Strata-Special-Kernels/pull/16) supplied DP4A prefill and decode optimizations and profiling work. Both builds in this comparison inherit that work. |
+| Model quantization | [Omko AI](https://huggingface.co/omko-ai/Qwen4-35B-A3B-llama_cpp-GGUF) provided the IQ4_XS GGUF used in these tests. |
+| FuckWell Turbo V3 and GTX Code | [atlas-ocm](https://github.com/atlas-ocm) built and tested the Windows fork, implemented a Pascal-specific UP32 path, adapted selected upstream patches, and developed the GTX Code workflow and benchmark suite. |
 
-The short request triggered the shrink. Closing a session alone did not do it. We observed restored slot capacity and subsequent cache hits. The server did not expose a separate count of successfully repopulated slots.
+### What we changed in FuckWell Turbo V3
 
-## How much time did it save?
+We started from the Pascal port of [Strata revision 781d7d5](https://github.com/Niko1221/Strata/commit/781d7d55abe30e99eb9394a8601f68536cf99f6c). **Classic** is our local development branch. **Hybrid** is the configuration we tested with both of the following changes enabled.
 
-![Two rounds of 61 requests by configuration](charts/replay.png)
+- **UP32 on SM61.** We adapted the idea behind [nentor’s work on SM86](https://github.com/Niko1221/Strata/pull/8778) to the Lite model geometry (width 2,048, rank 256, four channels). One CUDA thread block handles a full 32-column quantization group. That removes synchronization between two halves of the group. We used this path only for verification windows up to five tokens. At eight tokens the original kernel was faster.
+- **Zero Copy Combine.** We backported the mapped-memory approach from [osnoser1’s Strata PR #9539](https://github.com/Niko1221/Strata/pull/9539) to the older single-GPU engine. The combine kernel reads CPU expert results directly from pinned host memory and GPU expert results from VRAM. The four-token verification graph went from 1,578 to 1,498 nodes.
 
-| KV profile | Round 1 | Round 2 | Mean HTTP time | Functional checks | Correct tool cases |
-|---|---:|---:|---:|---:|---:|
-| A · fixed 128K | 340.05 s | 364.01 s | 352.03 s | 109/122 | 39/50 |
-| B · elastic 128K to 256K | 355.31 s | 349.90 s | 352.61 s | 110/122 | 40/50 |
-| C · elastic 16K to 256K | 326.31 s | 338.36 s | 332.33 s | 108/122 | 37/50 |
+We also ported the final-layer fix from [osnoser1’s PR #8528](https://github.com/Niko1221/Strata/pull/8528). We kept the optional head fusion disabled because enabling it changed the output sequence in our checks. Our four-column Q4_K Down variant ran faster in isolation but slowed P3 in both pairs, so we left it off.
 
-**C took 5.6% less time than A on average** across two paired rounds. It also generated fewer tokens. At a common workload of 240,000 fresh input and 11,000 output tokens, the estimated saving falls to 4.6%. Two rounds on one desktop do not establish a speed guarantee or a quality advantage. The 61-request replay included code, tool calls and retrieval tasks up to roughly 75K. The 259K test ran separately.
+## What survived the full benchmark?
 
-## Data and setup
+**GOLDEN** is the preserved native Windows Pascal build. Each build ran in two fresh processes, in GOLDEN → Hybrid → Hybrid → GOLDEN order. Each process ran the port’s five-prompt suite, one P3 primer, then five timed P3 repeats. The first P3 reused no input tokens. Each timed repeat reused 7,089 of 7,094. All 20 repeats generated 256 tokens.
 
-- [Methodology, caveats and column definitions](METHODS.md)
-- [All 366 replay requests plus separate probe measurements, numeric telemetry only](data/requests.csv) — filter phase = replay
-- [Six run summaries](data/summary.csv) and [five verified session transitions](data/handoffs.csv)
-- [Fixed control](profiles/A.json), [128K start](profiles/B.json) and [16K start](profiles/C.json) — engine argument templates and environment settings
+| P3 measurement | GOLDEN | Hybrid |
+|---|---:|---:|
+| First P3 in each process, tokens/s | 116.91, 127.99 | 127.54, 127.28 |
+| Median of ten warm repeats, tokens/s | 137.49 | 137.89 |
+| Warm range, tokens/s | 130.83–141.62 | 132.21–146.09 |
+| Aggregate engine decode, tokens/s | 136.53 | 136.80 |
+| Mean verification time per window | 27.93 ms | 27.94 ms |
 
-This is a results release. The underlying requests, conversations, software, model files and expert profiles are excluded. You can recompute the comparisons from the CSVs. Exact regeneration requires the original workload and build.
+![Short P3 screening results alongside all 20 warm repeats in four independent processes](charts/v428-p3.png)
 
-## Credits
+The **149.32** peak came from a separate short run. The engine timed the same response at **148.32 tokens/s** (256 tokens in 1.726 seconds). A second short process peaked at 146.62. In the full suite, Hybrid peaked at 146.09.
 
-- [Niko1221 and Strata contributors](https://github.com/Niko1221/Strata) for the inference engine and Elastic KV.
-- [7mz4-dev and contributors](https://github.com/7mz4-dev/sm_61-Strata-Special-Kernels) for the Pascal SM61 port and optimized kernels.
-- [Omko AI](https://huggingface.co/omko-ai/Qwen4-35B-A3B-llama_cpp-GGUF) for the IQ4_XS GGUF quantization of Qwen4-35B-A3B.
+We checked the arithmetic separately with the expert cache fixed at 3,500 slots and adaptation off. Across the build comparisons leading to Hybrid, each adjacent pair matched on all **375,708,160 FP32 logit values** from 338 records and returned the same five answers. The live runs used automatic cache sizing and adaptation. Outputs varied even between baseline runs.
 
-Independent GTX Code V4.20 measurements by atlas-ocm.
+## Coding replay and long context
+
+We replayed the same 61 requests twice per build with reasoning set to **LOW**. The 244 request executions covered coding, tool calls and retrieval up to about 75K tokens. Times below sum HTTP request durations, including prefill and generation. They exclude model loading and pauses between requests.
+
+| Replay metric | GOLDEN | Hybrid |
+|---|---:|---:|
+| Round 1 | 339.305 s | 342.201 s |
+| Round 2 | 340.913 s | 327.565 s |
+| Total | 680.22 s | 669.77 s |
+| Engine prefill / decode, tokens/s | 1,104.35 / 94.29 | 1,107.67 / 96.15 |
+| Output tokens, including reasoning | 21,941 | 21,546 |
+| MTP draft acceptance | 73.29% | 68.76% |
+| Strict checks | 88/122 | 88/122 |
+| Functional checks | 103/122 | 103/122 |
+
+Hybrid took **1.54% less time** overall. It lost the first round and generated 395 fewer tokens across both rounds. These two runs cannot isolate a kernel speedup. On four extra code-generation checks, GOLDEN passed 4/4 and Hybrid passed 3/4.
+
+**Editing.** Hybrid passed eight checks covering renames, a defect fix, documentation, a refactor, TypeScript annotations, a unified diff and new code. Aggregate engine decode was **152.04 tokens/s**. The fastest case was the method rename. The new-code case reached 98.65 tokens/s. This test used temperature zero with thinking off.
+
+**Memory.** A 16.25 GiB copy of the expert weights lived in pinned system RAM. The GPU cached a subset. With Elastic KV, both builds correctly returned a tool result at 259,632 fresh input tokens. The input alone took about four minutes to process. A subsequent 8,950-token request returned 1,651 slots to the GPU expert cache on each build.
+
+**Session continuity.** In a separate Hybrid run, GTX Code’s StateMachine opened a new OpenCode session after a checked milestone. Input fell from 122,640 to 5,932 tokens, and Strata returned 813 expert slots without reloading the model. The worker used Direct History to read the earlier session and recovered a random identifier from the saved tool output. The final artifact passed. GOLDEN wrote labels alongside the requested values and failed the first check, so it never reached the handoff. One attempt per build cannot establish a reliability difference.
+
+## Data and measurement notes
+
+- [V4.28 selected request measurements](data/v428.csv) include the two short screens, four full suites with warm repeats, all 244 replay requests, two long probes and the selected edit profile. [Screening and ablation results](data/v428-ablation.csv) show changes we kept and rejected.
+- Both builds used native Windows, Pascal SM61, Turbo DP4A, IQ4_XS and probabilistic top MTP Spec 8. P3 used a 98,304-entry draft vocabulary. The LOW replay used 32,768 entries and int8 Elastic KV starting at 16,384 cells, growing in steps of 8,192 up to 262,144.
+- In the request CSV, filter by `phase`. For the warm P3 median use `suite` rows whose request starts with `warm` and take the median of `client_decode_tps` for each build. For aggregate engine throughput divide total generated tokens by total decode seconds. For the replay, strict checks enforce the expected output format. Functional checks also credit usable answers that differ in formatting. Blank fields mean the measurement or check was inapplicable or unavailable.
+- This repository contains benchmark data and documentation. The local fork, GTX Code and StateKernel sources, model files, private prompts and session logs are excluded. The measurements support recalculation of the tables. Exact regeneration requires the original workloads and builds.
+
+## Earlier study
+
+[V4.20 — Elastic KV and StateMachine](V4.20.md) covers the earlier 104.98 tokens/s code measurement, 366-request KV comparison and session handoffs. The [original methodology](METHODS.md) and [launch templates](profiles/) belong to that study.

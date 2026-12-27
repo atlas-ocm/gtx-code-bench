@@ -1,0 +1,12 @@
+change,before,after,from,to,delta,delta_ms_window,delta_mean_slots
+Rebuild,Base,Fresh,139.86,139.82,-0.04,-0.6461,0
+Corrected,Fresh,Correct,139.82,141.76,1.94,-0.3083,0
+Q4K four,Off Off2,On On2,142.425,139.195,-3.23,0.7391,0
+Zero Copy,HBase HBase2,ZcA ZcB,136.5,140.58,4.08,-0.902,0
+UP32 only,Pure Pure2,UpOnly,136.595,143.12,6.525,-1.6338,15.5
+PLE only,Pure Pure2,Ple11Only,136.595,142.98,6.385,-1.5516,15.5
+Hybrid,Pure Pure2,UpZcA UpZcB,136.595,144.665,8.07,0.008,-7.5
+Remove UP32,UpZcA UpZcB,ZcOnly,144.665,142.12,-2.545,-1.495,23
+Remove ZC,UpZcA UpZcB,UpOnly,144.665,143.12,-1.545,-1.6418,23
+Add DF_PLE,UpZcA UpZcB,UpZcPle11A UpZcPle11B,144.665,138.98,-5.685,0.27,20
+Final ABBA,RA1 RA2,RB1 RB2,137.49,137.885,0.395,0.1476,-1.0
